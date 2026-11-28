@@ -6,6 +6,17 @@
 - Run `node scripts/check-release.mjs` before committing. It reads the bundle as JavaScript, compares the last commit that touched `src/` with the last one that touched the bundle, and wants the Marketplace badge in `README.md` to point at the published repository.
 - `tsconfig.json`, `rollup.config.mjs`, `eslint.config.mjs` and `.prettierrc` are still what makes the build run. Until the sources are restructured away from them they stay out of the published copy rather than out of this repository.
 
+## Test instance
+
+`test-ha/` holds a throw-away Home Assistant instance for clicking through the
+card: `./test-ha/start.sh` copies `dist/ha_alarmo-card-feature.js` in (building it
+first when it is missing), fetches Alarmo into `config/custom_components`, starts the container and
+applies the Lovelace resource and the `alarmo-test` dashboard through
+`test-ha/setup.mjs`. Alarmo's own configuration, including the six sensors that
+the `input_boolean` helpers drive, is pre-seeded in
+`test-ha/config/.storage/alarmo.storage`. Its details are in `test-ha/README.md`.
+Nothing of it is published to GitHub.
+
 ## Where this card lives
 
 - The repository is developed on `https://git.itup.ch/mme/ha_alarmo-card-feature`. `https://github.com/psym88/ha_alarmo-card-feature` is the published copy HACS reads.

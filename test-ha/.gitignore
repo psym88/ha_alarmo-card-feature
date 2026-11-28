@@ -1,0 +1,9 @@
+# Everything Home Assistant generates itself, plus the copies it serves:
+# the database, logs, the Alarmo zip it gets from its release, the bundle copy
+# in www and the blueprints it seeds. Only the three files below are kept.
+config/*
+!config/configuration.yaml
+!config/automations.yaml
+!config/.storage/
+config/.storage/*
+!config/.storage/alarmo.storage

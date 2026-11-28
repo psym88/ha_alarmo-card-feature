@@ -1,0 +1,202 @@
+#!/usr/bin/env node
+/**
+ * Applies the test setup to the running Home Assistant container: finishes the
+ * onboarding steps, registers the card bundle as a Lovelace resource and writes
+ * the storage dashboard from dashboard.json.
+ *
+ *   node test-ha/setup.mjs [--url http://HOST:8123] [--user test] [--password ...]
+ *
+ * Needs Node 22 or newer for the global fetch and WebSocket.
+ */
+
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+function arg(name, fallback) {
+  const index = process.argv.indexOf(`--${name}`);
+  return index === -1 ? fallback : process.argv[index + 1];
+}
+
+const url = arg('url', 'http://172.16.2.11:8123').replace(/\/$/, '');
+const user = arg('user', 'test');
+const password = arg('password', 'alarmotest123');
+const clientId = `${url}/`;
+const redirectUri = `${url}/auth/external_callback`;
+
+async function rest(path, { token, method = 'GET', json, form } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let body;
+  if (json !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    body = JSON.stringify(json);
+  } else if (form !== undefined) {
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+    body = new URLSearchParams(form).toString();
+  }
+  const response = await fetch(url + path, { method, headers, body });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`${method} ${path} -> ${response.status}: ${text.slice(0, 200)}`);
+  return text ? JSON.parse(text) : {};
+}
+
+async function login() {
+  const flow = await rest('/auth/login_flow', {
+    method: 'POST',
+    json: { client_id: clientId, redirect_uri: redirectUri, handler: ['homeassistant', null] },
+  });
+  const result = await rest(`/auth/login_flow/${flow.flow_id}`, {
+    method: 'POST',
+    json: { client_id: clientId, username: user, password },
+  });
+  const token = await rest('/auth/token', {
+    method: 'POST',
+    form: { grant_type: 'authorization_code', code: result.result, client_id: clientId },
+  });
+  return token.access_token;
+}
+
+async function finishOnboarding(token) {
+  let steps;
+  try {
+    steps = await rest('/api/onboarding', { token });
+  } catch {
+    console.log('onboarding: already finished');
+    return;
+  }
+  const done = Object.fromEntries(steps.map((step) => [step.step, step.done]));
+  for (const step of ['core_config', 'analytics']) {
+    if (!done[step]) {
+      await rest(`/api/onboarding/${step}`, { token, method: 'POST', json: {} });
+      console.log(`onboarding: ${step} done`);
+    }
+  }
+  if (!done.integration) {
+    await rest('/api/onboarding/integration', {
+      token,
+      method: 'POST',
+      json: { client_id: clientId, redirect_uri: redirectUri },
+    });
+    console.log('onboarding: integration done');
+  }
+}
+
+class Socket {
+  constructor(token) {
+    this.token = token;
+    this.nextId = 1;
+    this.pending = new Map();
+  }
+
+  connect() {
+    return new Promise((resolve, reject) => {
+      this.ws = new WebSocket(`${url.replace(/^http/, 'ws')}/api/websocket`);
+      this.ws.addEventListener('error', () => reject(new Error('websocket failed')));
+      this.ws.addEventListener('message', (event) => this.onMessage(event.data, resolve, reject));
+    });
+  }
+
+  onMessage(raw, resolve, reject) {
+    const message = JSON.parse(raw);
+    if (message.type === 'auth_required') {
+      this.ws.send(JSON.stringify({ type: 'auth', access_token: this.token }));
+      return;
+    }
+    if (message.type === 'auth_ok') {
+      resolve();
+      return;
+    }
+    if (message.type === 'auth_invalid') {
+      reject(new Error('auth_invalid'));
+      return;
+    }
+    const waiter = this.pending.get(message.id);
+    if (!waiter) return;
+    this.pending.delete(message.id);
+    if (message.type === 'result') {
+      if (message.success === false) reject(new Error(JSON.stringify(message.error)));
+      else waiter.resolve(message.result);
+    } else reject(new Error(`${message.type}: ${JSON.stringify(message)}`));
+  }
+
+  command(payload, timeoutMs = 20000) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`no answer for ${payload.type}`));
+      }, timeoutMs);
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+      this.ws.send(JSON.stringify({ ...payload, id }));
+    });
+  }
+
+  close() {
+    this.ws.close();
+  }
+}
+
+function bundleVersion() {
+  try {
+    return JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')).version;
+  } catch {
+    return 'dev';
+  }
+}
+
+const token = await login();
+console.log(`logged in at ${url}`);
+await finishOnboarding(token);
+
+const socket = new Socket(token);
+await socket.connect();
+console.log('websocket: connected');
+
+const resourceUrl = `/local/ha_alarmo-card-feature/ha_alarmo-card-feature.js?v=${bundleVersion()}`;
+const resources = await socket.command({ type: 'lovelace/resources/list' });
+if (resources.some((item) => item.url.split('?')[0] === resourceUrl.split('?')[0])) {
+  console.log('resource: already registered');
+} else {
+  await socket.command({
+    type: 'lovelace/resources/create',
+    url: resourceUrl,
+    res_type: 'module',
+  });
+  console.log(`resource: registered ${resourceUrl}`);
+}
+
+const dashboards = await socket.command({ type: 'lovelace/dashboards/list' });
+let dashboard = dashboards.find((item) => item.url_path === 'alarmo-test');
+if (!dashboard) {
+  dashboard = await socket.command({
+    type: 'lovelace/dashboards/create',
+    mode: 'storage',
+    title: 'Alarmo card test',
+    icon: 'mdi:shield-home',
+    show_in_sidebar: true,
+    require_admin: false,
+    url_path: 'alarmo-test',
+  });
+  console.log('dashboard: created /alarmo-test');
+  await new Promise((done) => setTimeout(done, 1500));
+}
+await socket.command({
+  type: 'lovelace/config/save',
+  url_path: 'alarmo-test',
+  config: JSON.parse(readFileSync(join(here, 'dashboard.json'), 'utf8')),
+});
+console.log('dashboard: cards written');
+
+socket.close();
+console.log(`open ${url}/alarmo-test`);
