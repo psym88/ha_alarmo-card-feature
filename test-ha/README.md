@@ -80,18 +80,36 @@ Two things about a sections view cost time when they are guessed:
   switch that toggles every entity in it, next to its title.
 
 The two pictures at the top of `README.md` are this dashboard, cut to the cards
-that carry the feature, in the two states worth showing: armed with nothing open,
-and triggered with the front door open. `screenshot.mjs` takes them, and puts the
-instance in the asked-for state first:
+that carry the features, in the two states worth showing: armed home with one
+sensor bypassed, and triggered with the front door open. `screenshot.mjs` takes
+them, and puts the instance in the asked-for state first:
 
 ```bash
-node test-ha/screenshot.mjs images/demo-armed.png --width=1400 --demo-cards --arm=armed_home
+node test-ha/screenshot.mjs images/demo-armed.png --width=1400 --demo-cards \
+  --arm=home --bypass=input_boolean.test_front_door
 node test-ha/screenshot.mjs images/demo-triggered.png --width=1400 --demo-cards \
-  --arm=armed_away --open=input_boolean.test_front_door
+  --arm=away --open=input_boolean.test_front_door
 ```
 
-`--demo-cards` leaves the dashboard as it is and cuts the picture to the cards
-that hold the feature, so the helper switches stay out of it.
+`--bypass` switches a sensor on before the arming, which is what puts it on the
+*Bypassed sensors* list, while `--open` switches one on afterwards, which sets the
+alarm off. `--demo-cards` leaves the dashboard as it is and cuts the picture to the
+cards that hold the features, so the helper switches stay out of it.
+
+Playwright is no dependency of the card, and its browser needs libraries that a
+lean machine may not carry. Where the browser will not start, the same script runs
+in the playwright image of that version with the repository mounted:
+
+```bash
+docker run --rm --network host -v "$PWD":/work -w /work \
+  mcr.microsoft.com/playwright:v1.65.1-noble \
+  node test-ha/screenshot.mjs images/demo-armed.png --demo-cards --arm=home
+```
+
+What it needs is a `node_modules/playwright` the container can read, so a symlink
+into a folder that is not mounted is not enough, and `--network host`, since the
+instance answers on the machine the container shares with the daemon rather than on
+this one.
 
 ## After changing the card
 
