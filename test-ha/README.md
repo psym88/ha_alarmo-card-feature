@@ -18,10 +18,17 @@ registers the card as a Lovelace resource and writes the storage dashboard
 `alarmo-test` from `dashboard.json`. Re-running it is harmless: it only does what
 is missing, and `--port`, `--name`, `--image` and `--no-setup` are accepted.
 
-Everything it needs is in `config/.storage/alarmo.storage`: the alarm panel with
-exit and entry delays, the six test sensors, and the user `Test` whose code is
-`1234`. Alarmo keeps that code as a bcrypt hash in base64, so writing a plain
-code there makes disarming fail.
+Everything the alarm needs is in `config/.storage/alarmo.storage`: the alarm panel
+with its modes, the six test sensors, and the user `Test` whose code is `1234`.
+Alarmo keeps that code as a bcrypt hash in base64, so writing a plain code there
+makes disarming fail. The Home Assistant side is rebuilt by `setup.mjs`: the owner
+account, the Lovelace resource, the `alarmo-test` dashboard, the Alarmo config
+entry, the five areas and the mode timings.
+
+Home Assistant rewrites that file as root while it runs, so after the first start
+it belongs to root and cannot be edited by the regular user. Nothing about it has
+to be: `setup.mjs` applies the mode timings through the API, and a demo that needs
+another Alarmo setting sets it there rather than in the file.
 
 Login: `test` / `alarmotest123`.
 

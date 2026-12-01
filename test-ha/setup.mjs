@@ -44,7 +44,29 @@ async function rest(path, { token, method = 'GET', json, form } = {}) {
   return text ? JSON.parse(text) : {};
 }
 
+// A fresh instance has no account at all, and until onboarding has an owner every
+// login attempt fails. That step is the only one that cannot be done with a token,
+// because it is what makes a token possible.
+async function createOwner() {
+  let steps;
+  try {
+    steps = await rest('/api/onboarding');
+  } catch {
+    return;
+  }
+  const waiting = Array.isArray(steps)
+    ? steps.some((step) => step.step === 'user' && step.done === false)
+    : steps.step === 'init';
+  if (!waiting) return;
+  await rest('/api/onboarding/users', {
+    method: 'POST',
+    json: { client_id: clientId, username: user, password, name: user, language: 'en' },
+  });
+  console.log(`onboarding: created the owner ${user}`);
+}
+
 async function login() {
+  await createOwner();
   const flow = await rest('/auth/login_flow', {
     method: 'POST',
     json: { client_id: clientId, redirect_uri: redirectUri, handler: ['homeassistant', null] },
@@ -193,32 +215,62 @@ if (!resource) {
 }
 
 // The demo areas the sensors are spread over, so a name composed from area and
-// entity says which room a sensor is in.
+// entity says which room a sensor is in. They are looked up by name afterwards,
+// because Home Assistant picks the id of a created area itself.
 const areas = [
-  { id: 'hall', name: 'Hall', icon: 'mdi:door-sliding' },
-  { id: 'garage', name: 'Garage', icon: 'mdi:garage' },
-  { id: 'office', name: 'Office', icon: 'mdi:desk' },
+  { name: 'Hall', icon: 'mdi:door-sliding' },
+  { name: 'Living Room', icon: 'mdi:sofa' },
+  { name: 'Bedroom', icon: 'mdi:bed' },
+  { name: 'Garage', icon: 'mdi:garage' },
+  { name: 'Office', icon: 'mdi:desk' },
 ];
 const sensorAreas = {
-  'alarm_control_panel.alarmo': 'hall',
-  'binary_sensor.front_door': 'hall',
-  'binary_sensor.hall_motion': 'hall',
-  'binary_sensor.living_room_window': 'living_room',
-  'binary_sensor.bedroom_motion': 'bedroom',
-  'binary_sensor.garage_smoke': 'garage',
-  'binary_sensor.office_tamper': 'office',
+  'alarm_control_panel.alarmo': 'Hall',
+  'binary_sensor.front_door': 'Hall',
+  'binary_sensor.hall_motion': 'Hall',
+  'binary_sensor.living_room_window': 'Living Room',
+  'binary_sensor.bedroom_motion': 'Bedroom',
+  'binary_sensor.garage_smoke': 'Garage',
+  'binary_sensor.office_tamper': 'Office',
 };
+
+// Alarmo keeps its own configuration in config/.storage/alarmo.storage, which is
+// part of the repository, but Home Assistant only loads the integration once it
+// has a config entry, and that entry is not. Its flow asks nothing at all.
+async function applyAlarmoEntry() {
+  const entries = await rest('/api/config/config_entries/entry', { token });
+  if (entries.some((entry) => entry.domain === 'alarmo')) {
+    console.log('alarmo: config entry exists');
+    return;
+  }
+  const flow = await rest('/api/config/config_entries/flow', { token, method: 'POST', json: { handler: 'alarmo' } });
+  if (flow.type !== 'create_entry') {
+    throw new Error(`alarmo: the config flow ended as ${flow.type} (${flow.reason || 'no reason'})`);
+  }
+  // The alarm panel and its sensors follow once the integration is set up.
+  for (let tries = 0; tries < 20; tries += 1) {
+    const registry = await socket.command({ type: 'config/entity_registry/list' });
+    if (registry.some((entry) => entry.entity_id === 'alarm_control_panel.alarmo')) break;
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+  console.log('alarmo: config entry created');
+}
 
 async function applyAreas() {
   const known = await socket.command({ type: 'config/area_registry/list' });
   for (const area of areas) {
-    if (known.some((entry) => entry.area_id === area.id)) continue;
+    if (known.some((entry) => entry.name === area.name)) continue;
     await socket.command({ type: 'config/area_registry/create', name: area.name, icon: area.icon, aliases: [] });
     console.log(`areas: created ${area.name}`);
   }
+  const ids = new Map(
+    (await socket.command({ type: 'config/area_registry/list' })).map((entry) => [entry.name, entry.area_id])
+  );
   const registry = await socket.command({ type: 'config/entity_registry/list' });
   let moved = 0;
-  for (const [entityId, areaId] of Object.entries(sensorAreas)) {
+  for (const [entityId, areaName] of Object.entries(sensorAreas)) {
+    const areaId = ids.get(areaName);
+    if (!areaId) throw new Error(`areas: ${areaName} is missing from the area registry`);
     const entry = registry.find((candidate) => candidate.entity_id === entityId);
     if (!entry || entry.area_id === areaId) continue;
     try {
@@ -276,6 +328,7 @@ if (!resourceOnly) {
     config: JSON.parse(readFileSync(join(here, 'dashboard.json'), 'utf8')),
   });
   console.log('dashboard: cards written');
+  await applyAlarmoEntry();
   await applyAreas();
   await applyAlarmoTiming();
 }
