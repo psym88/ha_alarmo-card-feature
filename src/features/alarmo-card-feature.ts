@@ -556,26 +556,28 @@ export class AlarmoCardFeature extends LitElement {
       : this.hass!.language?.startsWith('de')
         ? 'Offene Sensoren werden umgangen'
         : 'Open sensors will be bypassed';
+    // A div, not a span: ha-control-select styles the spans of an option with
+    // `overflow: hidden`, which would slice the readiness dot off at the icon's edge.
     return html`
-      <span
+      <div
         style=${`align-items: center; display: inline-flex; flex: 0 0 24px; height: 24px; justify-content: center; margin-block-end: ${
           this._inline ? '0' : '-4px'
-        }; position: relative; width: 24px;`}
+        }; overflow: visible; position: relative; width: 24px;`}
       >
         <ha-icon icon=${MODE_ICONS[mode]}></ha-icon>
         ${
           mode === ALARM_STATES.disarmed || activeMode || !showReadiness
             ? nothing
             : html`
-                <span
+                <div
                   title=${readinessTitle}
                   style=${`background: var(--${
                     ready ? 'green' : 'red'
                   }-color); border: 2px solid var(--card-background-color, white); border-radius: 50%; height: 7px; inset-inline-end: -3px; position: absolute; top: 0; width: 7px;`}
-                ></span>
+                ></div>
               `
         }
-      </span>
+      </div>
     `;
   }
 
