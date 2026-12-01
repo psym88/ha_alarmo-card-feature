@@ -50,6 +50,24 @@ Disarming asks for a code: **1234** (Alarmo user `Test`). Exit delay is 30 s and
 entry delay 20 s, so the Activate, Trigger and Disarm countdown states are all
 reachable by hand.
 
+## The dashboard
+
+`dashboard.json` is a sections view: a markdown card over the full width says
+what the instance is for, and below it two columns, **Sensors and helpers** on
+the left, **Card demos** on the right with the four ways to use the card — all
+five modes at the bottom of a Tile Card, three modes with area names, the inline
+layout, and the standalone card.
+
+Two things about a sections view cost time when they are guessed:
+
+- A card's width comes from `layout_options.grid_columns` (12 columns per
+  section), not from `grid_options.columns`, which a sections view ignores.
+- `show_header_toggle: false` on an entities card, or the card gets a header
+  switch that toggles every entity in it, next to its title.
+
+The picture at the top of `README.md` is this dashboard, shot from the content
+area only, so no sidebar and no header bar.
+
 ## After changing the card
 
 ```bash

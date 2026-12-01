@@ -7,7 +7,7 @@ card containing the same controls.
 The original Alarmo Card is not required. This frontend resource communicates
 directly with the Alarmo integration and does not modify it.
 
-![Alarm Tile Card with its mode controls and a readiness dot beside every mode](images/tile-card.png)
+![Demo dashboard with the tile feature in four cards, a readiness dot beside every mode](images/demo-dashboard.png)
 
 The dot beside a mode says what arming that mode would take: green while no
 sensor is open, red while open sensors would be bypassed.
