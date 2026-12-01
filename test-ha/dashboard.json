@@ -13,7 +13,7 @@
           "cards": [
             {
               "type": "markdown",
-              "content": "# Alarmo tile card feature\n\nDisarming asks for a code: **1234**. There is no exit and no entry delay, so a mode is armed as soon as it is picked, and a sensor that went off holds the alarm triggered until it is switched off again. The dot beside a mode is green while arming that mode would bypass nothing, red while it would bypass open sensors.\n\nSwitch the sensors in the left column. The living room window and the bedroom motion sensor auto-bypass in `armed_home` and `armed_night`, which fills the *Bypassed sensors* list. Every sensor lives in a Home Assistant area, and the first card composes its sensor rows from area and entity, so they name the room they are in.",
+              "content": "# Alarmo tile card feature\n\nDisarming asks for a code: **1234**. There is no exit and no entry delay, so a mode is armed as soon as it is picked, and a sensor that went off holds the alarm triggered until it is switched off again. The dot beside a mode is green while arming that mode would bypass nothing, red while it would bypass open sensors.\n\nSwitch the sensors in the left column. The living room window and the bedroom motion sensor are not armed in `armed_home` and `armed_night`, so those modes take them lightly, while arming a mode with a sensor it does arm still open bypasses that sensor, which fills the *Bypassed sensors* list. Every sensor lives in a Home Assistant area, and the first card composes its sensor rows from area and entity, so they name the room they are in.\n\nThe controls and the messages are two features. The first card puts both under its name, the second has the controls next to the name and the messages under it, the third is the controls alone, and the fourth puts the messages first, which is where they become a count.",
               "layout_options": { "grid_columns": "full", "grid_rows": "auto" }
             }
           ]
@@ -64,24 +64,50 @@
           "cards": [
             {
               "type": "tile",
+              "name": "Bottom layout",
               "entity": "alarm_control_panel.alarmo",
               "features_position": "bottom",
               "layout_options": { "grid_columns": 6, "grid_rows": "auto" },
               "features": [
                 {
-                  "type": "custom:ha_alarmo-card-feature",
-                  "modes": ["disarmed", "armed_home", "armed_night", "armed_away", "armed_vacation"],
+                  "type": "custom:ha_alarmo-card-feature-control",
+                  "modes": ["disarmed", "armed_home", "armed_night", "armed_away", "armed_vacation"]
+                },
+                {
+                  "type": "custom:ha_alarmo-card-feature-messages",
                   "name": [{ "type": "area" }, { "type": "entity" }]
                 }
               ]
             },
             {
               "type": "tile",
-              "name": "Inline layout",
+              "name": "Inline layout, messages below",
               "entity": "alarm_control_panel.alarmo",
               "features_position": "inline",
               "layout_options": { "grid_columns": 6, "grid_rows": "auto" },
-              "features": [{ "type": "custom:ha_alarmo-card-feature" }]
+              "features": [
+                { "type": "custom:ha_alarmo-card-feature-control" },
+                { "type": "custom:ha_alarmo-card-feature-messages" }
+              ]
+            },
+            {
+              "type": "tile",
+              "name": "Controls alone",
+              "entity": "alarm_control_panel.alarmo",
+              "features_position": "bottom",
+              "layout_options": { "grid_columns": 6, "grid_rows": "auto" },
+              "features": [{ "type": "custom:ha_alarmo-card-feature-control" }]
+            },
+            {
+              "type": "tile",
+              "name": "Messages first",
+              "entity": "alarm_control_panel.alarmo",
+              "features_position": "inline",
+              "layout_options": { "grid_columns": 6, "grid_rows": "auto" },
+              "features": [
+                { "type": "custom:ha_alarmo-card-feature-messages" },
+                { "type": "custom:ha_alarmo-card-feature-control" }
+              ]
             },
             {
               "type": "custom:ha_alarmo-tile-card",
