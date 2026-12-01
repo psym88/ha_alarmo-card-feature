@@ -7,7 +7,9 @@ card containing the same controls.
 The original Alarmo Card is not required. This frontend resource communicates
 directly with the Alarmo integration and does not modify it.
 
-![Demo dashboard with the tile feature in four cards, a readiness dot beside every mode](images/demo-dashboard.png)
+![Armed home with nothing open: five modes at the bottom of a Tile Card, the same controls inline, and the standalone card. Every mode carries a green dot.](images/demo-armed.png)
+
+![Triggered with the front door open: the Disarm button and the sensor that went off, named after the room it is in](images/demo-triggered.png)
 
 The dot beside a mode says what arming that mode would take: green while no
 sensor is open, red while open sensors would be bypassed.
