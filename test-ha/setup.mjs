@@ -291,7 +291,19 @@ async function applyAreas() {
 // sensor that went off triggers at once, which keeps the demo predictable and
 // the states long enough to photograph.
 async function applyAlarmoTiming() {
-  const alarmoAreas = await socket.command({ type: 'alarmo/areas' });
+  // Alarmo registers its own websocket messages while the integration finishes
+  // setting up, which on a started container can still be a moment after the
+  // alarm entity appeared. Until then `alarmo/areas` is an unknown command.
+  let alarmoAreas;
+  for (let tries = 0; ; tries += 1) {
+    try {
+      alarmoAreas = await socket.command({ type: 'alarmo/areas' });
+      break;
+    } catch (error) {
+      if (tries === 30 || !String(error.message).includes('unknown_command')) throw error;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
   for (const area of Object.values(alarmoAreas || {})) {
     const modes = Object.entries(area.modes || {});
     if (!modes.some(([, settings]) => settings.exit_time !== null || settings.entry_time !== null)) continue;
