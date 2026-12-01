@@ -1,6 +1,6 @@
 {
   "name": "alarmo-card-feature",
-  "version": "0.2.0",
+  "version": "0.2.0-rc.1",
   "description": "HA Alarmo Tile Feature and standalone Alarmo Tile Card for Home Assistant",
   "main": "dist/ha_alarmo-card-feature.js",
   "type": "module",
