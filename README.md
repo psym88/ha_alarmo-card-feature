@@ -1,23 +1,24 @@
 # HA Alarmo Tile Feature
 
-A Home Assistant Tile Card feature for the
-[Alarmo integration](https://github.com/nielsfaber/alarmo), plus a standalone
-card containing the same controls.
+Two Home Assistant Tile Card features for the
+[Alarmo integration](https://github.com/nielsfaber/alarmo) — one for the controls,
+one for the sensor messages — plus a standalone card containing both.
 
 The original Alarmo Card is not required. This frontend resource communicates
 directly with the Alarmo integration and does not modify it.
 
-![Armed home with nothing open: five modes at the bottom of a Tile Card, the same controls inline, and the standalone card. Every mode carries a green dot.](images/demo-armed.png)
+![Armed home with the front door bypassed: five modes at the bottom of a Tile Card and the bypassed sensor under them, the same controls inline with the same sensor below, the controls alone, the messages put first as a count, and the standalone card. Every mode carries a green dot.](images/demo-armed.png)
 
-![Triggered with the front door open: the Disarm button and the sensor that went off, named after the room it is in](images/demo-triggered.png)
+![Triggered with the front door open: the Disarm button and the sensor that went off, named after the room it is in, under the controls, next to the name and in the standalone card](images/demo-triggered.png)
 
 The dot beside a mode says what arming that mode would take: green while no
 sensor is open, red while open sensors would be bypassed.
 
 ## Features
 
-- `custom:ha_alarmo-card-feature` for native Home Assistant Tile Cards
-- `custom:ha_alarmo-tile-card` as a standalone card
+- `custom:ha_alarmo-card-feature-control` for the mode controls of a Tile Card
+- `custom:ha_alarmo-card-feature-messages` for its triggered and bypassed sensors
+- `custom:ha_alarmo-tile-card` as a standalone card with both of them
 - Configurable alarm-mode selection and order
 - Home Assistant-style mode controls and readiness badges
 - PIN dialog using Home Assistant UI components
@@ -31,6 +32,9 @@ sensor is open, red while open sensors would be bypassed.
 ## Requirements
 
 - Home Assistant 2026.5.0 or newer
+- Home Assistant 2026.9 or newer to put messages under an inline feature, which is
+  when Home Assistant started showing the features after the first one below the
+  name
 - The [Alarmo integration](https://github.com/nielsfaber/alarmo)
 
 The original Alarmo Card is not a dependency.
@@ -51,18 +55,21 @@ HACS normally registers this resource automatically:
 /hacsfiles/ha_alarmo-card-feature/ha_alarmo-card-feature.js?hacstag=…
 ```
 
-## Tile Card feature
+## Tile Card features
+
+The controls and the messages are two features of one Tile Card:
 
 ```yaml
 type: tile
 entity: alarm_control_panel.alarmo
 features_position: bottom
 features:
-  - type: custom:ha_alarmo-card-feature
+  - type: custom:ha_alarmo-card-feature-control
     modes:
       - disarmed
       - armed_away
       - armed_home
+  - type: custom:ha_alarmo-card-feature-messages
 ```
 
 The order of `modes` determines the button order. Supported values are:
@@ -74,18 +81,29 @@ The order of `modes` determines the button order. Supported values are:
 - `armed_vacation`
 - `armed_custom_bypass`
 
-With `features_position: inline`, only icons are shown. Triggered and bypassed
-sensor information is only shown in the bottom layout.
+Each feature stands on its own: the controls show no sensors, and the sensors
+carry no controls. Leave the messages feature out for a card that is only about
+arming.
+
+With `features_position: inline`, Home Assistant shows the first feature next to
+the name and every feature after it below. The controls belong first: only their
+icons fit next to the name, and the messages get the room underneath. A messages
+feature that ends up first has no room for its rows there, so it counts instead —
+`2 bypassed` — and names the sensors in its tooltip.
+
+A card that fixes its own height with `grid_options: rows:` gets one row for the
+features below its name, so a list that names several sensors asks for more rows
+than that one.
 
 ## Sensor names
 
-The official Home Assistant `name` configuration controls how entity names are
-composed under **Triggered by** and **Bypassed sensors**. Components are
-displayed in YAML order:
+The official Home Assistant `name` configuration of the messages feature controls
+how entity names are composed under **Triggered by** and **Bypassed sensors**.
+Components are displayed in YAML order:
 
 ```yaml
 features:
-  - type: custom:ha_alarmo-card-feature
+  - type: custom:ha_alarmo-card-feature-messages
     name:
       - type: area
       - type: entity
@@ -107,7 +125,7 @@ Without `name`, the entity's friendly name is displayed.
 
 ## Standalone card
 
-The same controls can be used without a parent Tile Card:
+Both features can be used without a parent Tile Card, as one card:
 
 ```yaml
 type: custom:ha_alarmo-tile-card
@@ -121,16 +139,39 @@ name:
   - type: entity
 ```
 
+## Upgrading to 0.2.0
+
+Until 0.1.x, one feature carried the controls and wrote the sensor messages under
+them, and wrote nothing at all where the Tile Card showed its features inline. The
+feature is two now, so the messages have a place of their own in both layouts.
+
+Every card that lists `custom:ha_alarmo-card-feature` needs both names now:
+
+```yaml
+# until 0.1.x
+features:
+  - type: custom:ha_alarmo-card-feature
+
+# from 0.2.0
+features:
+  - type: custom:ha_alarmo-card-feature-control
+  - type: custom:ha_alarmo-card-feature-messages
+```
+
+The old name is not registered any more, so an untouched card says so instead of
+quietly dropping its messages. The `name` option moved along with the messages.
+
 ## Configuration
 
 | Option | Applies to | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `entity` | Standalone card | Yes | — | Alarmo `alarm_control_panel` entity |
-| `modes` | Both | No | Supported modes | Visible modes in display order |
-| `name` | Both | No | Friendly name | Home Assistant name configuration for triggered and bypassed sensors |
+| `modes` | Controls, standalone card | No | Supported modes | Visible modes in display order |
+| `name` | Messages, standalone card | No | Friendly name | Home Assistant name configuration for triggered and bypassed sensors |
 
-The Tile feature receives its entity from the parent Tile Card and therefore
-does not accept a separate `entity` option.
+Both Tile Card features receive their entity from the parent Tile Card and
+therefore do not accept a separate `entity` option. The `name` option is set in
+YAML: no Home Assistant feature editor composes entity names out of parts.
 
 ## Alarm states
 
@@ -139,8 +180,8 @@ does not accept a separate `entity` option.
 - **Disarm** (red): Alarmo is in the active `triggered` state.
 
 The countdown button can be used to cancel or disarm these states. Arming calls
-use Alarmo's `force` option, so required sensors can be bypassed. Bypassed
-sensors are listed below the controls in the bottom layout.
+use Alarmo's `force` option, so required sensors can be bypassed. The messages
+feature is what lists them.
 
 ## Manual installation
 
