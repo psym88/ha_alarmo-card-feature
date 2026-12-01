@@ -31,32 +31,39 @@ Open `http://<host>:8123/alarmo-test` (login `test` / `alarmotest123`).
 
 | Helper | What it does |
 | --- | --- |
-| `input_boolean.test_front_door` | Front door contact, stays open until reset |
+| `input_boolean.test_front_door` | Front door contact |
 | `input_boolean.test_living_window` | Window contact, auto-bypass in `armed_home` and `armed_night` |
-| `input_boolean.test_hall_motion` | Motion, clears itself after 8 s |
+| `input_boolean.test_hall_motion` | Motion |
 | `input_boolean.test_bedroom_motion` | Motion, armed in `armed_away` and `armed_vacation` only |
-| `input_boolean.test_garage_smoke` | Smoke, always armed, clears after 20 s |
+| `input_boolean.test_garage_smoke` | Smoke, always armed |
 | `input_boolean.test_office_tamper` | Tamper, allowed to be open while arming |
 | `input_button.test_trigger_all` | Fires all six at once |
 | `input_button.test_reset_all` | Turns all of them off again |
+
+Nothing clears itself: a switched sensor holds its state until it is switched
+back, so a triggered alarm and a list of open sensors stay on screen.
 
 The `binary_sensor.front_door`, `binary_sensor.living_room_window`,
 `binary_sensor.hall_motion`, `binary_sensor.bedroom_motion`,
 `binary_sensor.garage_smoke` and `binary_sensor.office_tamper` templates behind
 those helpers are the entities Alarmo is configured with, so the card lists them
-under **Triggered by** and **Bypassed sensors**.
+under **Triggered by** and **Bypassed sensors**. `setup.mjs` puts each of them in
+a Home Assistant area — Hall, Living Room, Bedroom, Garage, Office — so the names
+of a card that composes them from area and entity say which room a sensor is in.
 
-Disarming asks for a code: **1234** (Alarmo user `Test`). Exit delay is 30 s and
-entry delay 20 s, so the Activate, Trigger and Disarm countdown states are all
-reachable by hand.
+Disarming asks for a code: **1234** (Alarmo user `Test`). `setup.mjs` clears the
+exit and entry time of every mode, so arming takes effect at once and an open
+sensor triggers straight away; both states are therefore one click away.
 
 ## The dashboard
 
 `dashboard.json` is a sections view: a markdown card over the full width says
 what the instance is for, and below it two columns, **Sensors and helpers** on
-the left, **Card demos** on the right with the four ways to use the card — all
-five modes at the bottom of a Tile Card, three modes with area names, the inline
-layout, and the standalone card.
+the left, **Card demos** on the right with the three ways the card is used — all
+five modes at the bottom of a Tile Card, the same controls in the inline layout,
+and the standalone card. The first of them composes its sensor rows from area and
+entity, which is what `name` does: `name` is never the card's title, and a Tile
+Card that carries its own `name` hides what the feature was given.
 
 Two things about a sections view cost time when they are guessed:
 
@@ -65,8 +72,19 @@ Two things about a sections view cost time when they are guessed:
 - `show_header_toggle: false` on an entities card, or the card gets a header
   switch that toggles every entity in it, next to its title.
 
-The picture at the top of `README.md` is this dashboard, shot from the content
-area only, so no sidebar and no header bar.
+The two pictures at the top of `README.md` are this dashboard, cut to the cards
+that carry the feature, in the two states worth showing: armed with nothing open,
+and triggered with the front door open. `screenshot.mjs` takes them, and puts the
+instance in the asked-for state first:
+
+```bash
+node test-ha/screenshot.mjs images/demo-armed.png --width=1400 --demo-cards --arm=armed_home
+node test-ha/screenshot.mjs images/demo-triggered.png --width=1400 --demo-cards \
+  --arm=armed_away --open=input_boolean.test_front_door
+```
+
+`--demo-cards` leaves the dashboard as it is and cuts the picture to the cards
+that hold the feature, so the helper switches stay out of it.
 
 ## After changing the card
 

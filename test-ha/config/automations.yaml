@@ -1,32 +1,6 @@
-# Momentary sensors clear themselves again, contact sensors stay open until reset.
-- id: test_clear_motion_sensors
-  alias: "Test: clear motion sensors"
-  trigger:
-    - platform: state
-      entity_id:
-        - input_boolean.test_hall_motion
-        - input_boolean.test_bedroom_motion
-      to: "on"
-  action:
-    - delay: "00:00:08"
-    - service: input_boolean.turn_off
-      target:
-        entity_id:
-          - input_boolean.test_hall_motion
-          - input_boolean.test_bedroom_motion
-
-- id: test_clear_smoke_sensor
-  alias: "Test: clear smoke sensor"
-  trigger:
-    - platform: state
-      entity_id: input_boolean.test_garage_smoke
-      to: "on"
-  action:
-    - delay: "00:00:20"
-    - service: input_boolean.turn_off
-      target:
-        entity_id: input_boolean.test_garage_smoke
-
+# Every sensor stays in the state it was switched to, so a triggered alarm and an
+# open sensor last long enough to be looked at and photographed. Switch them off
+# again with the reset button below.
 - id: test_trigger_all_sensors
   alias: "Test: trigger all sensors"
   trigger:

@@ -192,6 +192,66 @@ if (!resource) {
   console.log('resource: already registered');
 }
 
+// The demo areas the sensors are spread over, so a name composed from area and
+// entity says which room a sensor is in.
+const areas = [
+  { id: 'hall', name: 'Hall', icon: 'mdi:door-sliding' },
+  { id: 'garage', name: 'Garage', icon: 'mdi:garage' },
+  { id: 'office', name: 'Office', icon: 'mdi:desk' },
+];
+const sensorAreas = {
+  'alarm_control_panel.alarmo': 'hall',
+  'binary_sensor.front_door': 'hall',
+  'binary_sensor.hall_motion': 'hall',
+  'binary_sensor.living_room_window': 'living_room',
+  'binary_sensor.bedroom_motion': 'bedroom',
+  'binary_sensor.garage_smoke': 'garage',
+  'binary_sensor.office_tamper': 'office',
+};
+
+async function applyAreas() {
+  const known = await socket.command({ type: 'config/area_registry/list' });
+  for (const area of areas) {
+    if (known.some((entry) => entry.area_id === area.id)) continue;
+    await socket.command({ type: 'config/area_registry/create', name: area.name, icon: area.icon, aliases: [] });
+    console.log(`areas: created ${area.name}`);
+  }
+  const registry = await socket.command({ type: 'config/entity_registry/list' });
+  let moved = 0;
+  for (const [entityId, areaId] of Object.entries(sensorAreas)) {
+    const entry = registry.find((candidate) => candidate.entity_id === entityId);
+    if (!entry || entry.area_id === areaId) continue;
+    try {
+      await socket.command({ type: 'config/entity_registry/update', entity_id: entityId, area_id: areaId });
+      moved += 1;
+    } catch (error) {
+      // An entity that comes with a device carries no area of its own: the device
+      // takes it, and the entity follows.
+      if (!entry.device_id || !String(error.message).includes('cannot have an area of its own')) throw error;
+      await socket.command({ type: 'config/device_registry/update', device_id: entry.device_id, area_id: areaId });
+      moved += 1;
+    }
+  }
+  console.log(moved ? `areas: ${moved} entities assigned` : 'areas: already assigned');
+}
+
+// No exit and no entry delay: a mode is armed the moment it is picked, and a
+// sensor that went off triggers at once, which keeps the demo predictable and
+// the states long enough to photograph.
+async function applyAlarmoTiming() {
+  const alarmoAreas = await socket.command({ type: 'alarmo/areas' });
+  for (const area of Object.values(alarmoAreas || {})) {
+    const modes = Object.entries(area.modes || {});
+    if (!modes.some(([, settings]) => settings.exit_time !== null || settings.entry_time !== null)) continue;
+    const body = {
+      area_id: area.area_id,
+      modes: Object.fromEntries(modes.map(([mode, settings]) => [mode, { ...settings, exit_time: null, entry_time: null }])),
+    };
+    await rest('/api/alarmo/area', { token, method: 'POST', json: body });
+    console.log(`alarmo: exit and entry time cleared in ${area.name}`);
+  }
+}
+
 const resourceOnly = process.argv.includes('--resource-only');
 
 if (!resourceOnly) {
@@ -216,6 +276,8 @@ if (!resourceOnly) {
     config: JSON.parse(readFileSync(join(here, 'dashboard.json'), 'utf8')),
   });
   console.log('dashboard: cards written');
+  await applyAreas();
+  await applyAlarmoTiming();
 }
 
 socket.close();

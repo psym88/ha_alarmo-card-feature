@@ -31,32 +31,32 @@
         "modes": {
           "armed_away": {
             "enabled": true,
-            "exit_time": 30,
-            "entry_time": 20,
-            "trigger_time": 300
+            "exit_time": null,
+            "entry_time": null,
+            "trigger_time": null
           },
           "armed_home": {
             "enabled": true,
-            "exit_time": 10,
-            "entry_time": 20,
+            "exit_time": null,
+            "entry_time": null,
             "trigger_time": 300
           },
           "armed_night": {
             "enabled": true,
-            "exit_time": 15,
-            "entry_time": 20,
+            "exit_time": null,
+            "entry_time": null,
             "trigger_time": 300
           },
           "armed_vacation": {
             "enabled": true,
-            "exit_time": 30,
-            "entry_time": 20,
+            "exit_time": null,
+            "entry_time": null,
             "trigger_time": 600
           },
           "armed_custom_bypass": {
             "enabled": false,
-            "exit_time": 30,
-            "entry_time": 20,
+            "exit_time": null,
+            "entry_time": null,
             "trigger_time": 300
           }
         }

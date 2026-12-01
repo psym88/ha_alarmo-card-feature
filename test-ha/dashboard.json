@@ -13,7 +13,7 @@
           "cards": [
             {
               "type": "markdown",
-              "content": "# Alarmo tile card feature\n\nDisarming asks for a code: **1234**. Exit delay is 30 s and entry delay 20 s, so both countdown states are reachable. The dot beside a mode is green while arming that mode would bypass nothing, red while it would bypass open sensors.\n\nTrigger the sensors with the helpers in the left column. Motion and smoke clear themselves, door, window and tamper stay open until **Reset all sensors**. The living room window and the bedroom motion sensor auto-bypass in `armed_home` and `armed_night`, which fills the *Bypassed sensors* list.",
+              "content": "# Alarmo tile card feature\n\nDisarming asks for a code: **1234**. There is no exit and no entry delay, so a mode is armed as soon as it is picked, and a sensor that went off holds the alarm triggered until it is switched off again. The dot beside a mode is green while arming that mode would bypass nothing, red while it would bypass open sensors.\n\nSwitch the sensors in the left column. The living room window and the bedroom motion sensor auto-bypass in `armed_home` and `armed_night`, which fills the *Bypassed sensors* list. Every sensor lives in a Home Assistant area, and the first card composes its sensor rows from area and entity, so they name the room they are in.",
               "layout_options": { "grid_columns": "full", "grid_rows": "auto" }
             }
           ]
@@ -70,20 +70,7 @@
               "features": [
                 {
                   "type": "custom:ha_alarmo-card-feature",
-                  "modes": ["disarmed", "armed_home", "armed_night", "armed_away", "armed_vacation"]
-                }
-              ]
-            },
-            {
-              "type": "tile",
-              "name": "Three modes, area names",
-              "entity": "alarm_control_panel.alarmo",
-              "features_position": "bottom",
-              "layout_options": { "grid_columns": 6, "grid_rows": "auto" },
-              "features": [
-                {
-                  "type": "custom:ha_alarmo-card-feature",
-                  "modes": ["disarmed", "armed_away", "armed_home"],
+                  "modes": ["disarmed", "armed_home", "armed_night", "armed_away", "armed_vacation"],
                   "name": [{ "type": "area" }, { "type": "entity" }]
                 }
               ]
@@ -98,7 +85,6 @@
             },
             {
               "type": "custom:ha_alarmo-tile-card",
-              "name": "Standalone card",
               "entity": "alarm_control_panel.alarmo",
               "layout_options": { "grid_columns": 6, "grid_rows": "auto" },
               "modes": ["disarmed", "armed_away", "armed_home"]
