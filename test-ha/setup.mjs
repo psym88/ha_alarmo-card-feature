@@ -9,6 +9,7 @@
  * Needs Node 22 or newer for the global fetch and WebSocket.
  */
 
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -116,10 +117,12 @@ class Socket {
     const waiter = this.pending.get(message.id);
     if (!waiter) return;
     this.pending.delete(message.id);
+    // A rejected answer belongs to the waiting command, not to connect(): rejecting
+    // the connect promise here would leave the command waiting for its timeout.
     if (message.type === 'result') {
-      if (message.success === false) reject(new Error(JSON.stringify(message.error)));
+      if (message.success === false) waiter.reject(new Error(JSON.stringify(message.error)));
       else waiter.resolve(message.result);
-    } else reject(new Error(`${message.type}: ${JSON.stringify(message)}`));
+    } else waiter.reject(new Error(`${message.type}: ${JSON.stringify(message)}`));
   }
 
   command(payload, timeoutMs = 20000) {
@@ -147,9 +150,13 @@ class Socket {
   }
 }
 
-function bundleVersion() {
+// The bundle keeps its name, so the ?v= query is what makes a reload fetch the
+// new file. The version in package.json does not move on every card change,
+// therefore the query carries a hash of the bundle itself.
+function bundleHash() {
+  const file = join(here, 'config', 'www', 'ha_alarmo-card-feature', 'ha_alarmo-card-feature.js');
   try {
-    return JSON.parse(readFileSync(join(here, '..', 'package.json'), 'utf8')).version;
+    return createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 12);
   } catch {
     return 'dev';
   }
@@ -163,40 +170,53 @@ const socket = new Socket(token);
 await socket.connect();
 console.log('websocket: connected');
 
-const resourceUrl = `/local/ha_alarmo-card-feature/ha_alarmo-card-feature.js?v=${bundleVersion()}`;
+const resourceUrl = `/local/ha_alarmo-card-feature/ha_alarmo-card-feature.js?v=${bundleHash()}`;
 const resources = await socket.command({ type: 'lovelace/resources/list' });
-if (resources.some((item) => item.url.split('?')[0] === resourceUrl.split('?')[0])) {
-  console.log('resource: already registered');
-} else {
+const resource = resources.find((item) => item.url.split('?')[0] === resourceUrl.split('?')[0]);
+if (!resource) {
   await socket.command({
     type: 'lovelace/resources/create',
     url: resourceUrl,
     res_type: 'module',
   });
   console.log(`resource: registered ${resourceUrl}`);
+} else if (resource.url !== resourceUrl) {
+  await socket.command({
+    type: 'lovelace/resources/update',
+    resource_id: resource.id,
+    url: resourceUrl,
+    res_type: resource.res_type || 'module',
+  });
+  console.log(`resource: ${resource.url} -> ${resourceUrl}`);
+} else {
+  console.log('resource: already registered');
 }
 
-const dashboards = await socket.command({ type: 'lovelace/dashboards/list' });
-let dashboard = dashboards.find((item) => item.url_path === 'alarmo-test');
-if (!dashboard) {
-  dashboard = await socket.command({
-    type: 'lovelace/dashboards/create',
-    mode: 'storage',
-    title: 'Alarmo card test',
-    icon: 'mdi:shield-home',
-    show_in_sidebar: true,
-    require_admin: false,
+const resourceOnly = process.argv.includes('--resource-only');
+
+if (!resourceOnly) {
+  const dashboards = await socket.command({ type: 'lovelace/dashboards/list' });
+  const dashboard = dashboards.find((item) => item.url_path === 'alarmo-test');
+  if (!dashboard) {
+    await socket.command({
+      type: 'lovelace/dashboards/create',
+      mode: 'storage',
+      title: 'Alarmo card test',
+      icon: 'mdi:shield-home',
+      show_in_sidebar: true,
+      require_admin: false,
+      url_path: 'alarmo-test',
+    });
+    console.log('dashboard: created /alarmo-test');
+    await new Promise((done) => setTimeout(done, 1500));
+  }
+  await socket.command({
+    type: 'lovelace/config/save',
     url_path: 'alarmo-test',
+    config: JSON.parse(readFileSync(join(here, 'dashboard.json'), 'utf8')),
   });
-  console.log('dashboard: created /alarmo-test');
-  await new Promise((done) => setTimeout(done, 1500));
+  console.log('dashboard: cards written');
 }
-await socket.command({
-  type: 'lovelace/config/save',
-  url_path: 'alarmo-test',
-  config: JSON.parse(readFileSync(join(here, 'dashboard.json'), 'utf8')),
-});
-console.log('dashboard: cards written');
 
 socket.close();
 console.log(`open ${url}/alarmo-test`);

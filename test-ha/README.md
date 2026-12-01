@@ -56,6 +56,6 @@ reachable by hand.
 ./test-ha/update-card.sh
 ```
 
-Then reload the dashboard in the browser. The resource URL carries `?v=` with the
-version from `package.json`, so bump it there or edit the query string to outdate
-a cached bundle.
+Then reload the dashboard in the browser. The script also moves the `?v=` of the
+Lovelace resource, which carries a hash of the bundle, so the reload cannot serve
+a cached copy of the previous one.
