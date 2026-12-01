@@ -3,10 +3,13 @@
  * Photographs the test dashboard for the README.
  *
  *   node test-ha/screenshot.mjs <file.png> [--url http://HOST:8123] [--width 1400]
- *       [--demo-cards] [--arm <mode>] [--open input_boolean.x,input_boolean.y]
+ *       [--demo-cards] [--arm <mode>] [--bypass a,b] [--open a,b]
  *
  * The instance is put in the asked-for state first: every sensor off, the panel
- * disarmed, then armed and the listed sensors switched on.
+ * disarmed, the sensors that are to be bypassed switched on, the panel armed, and
+ * the sensors that are to go off switched on. A sensor open while the panel arms is
+ * bypassed by the modes that allow it, while one that opens after arming sets the
+ * alarm off.
  *
  * `--demo-cards` narrows the picture to the cards that carry the feature, so the
  * helpers and the sensor list a reader of the README does not need stay out of it.
@@ -26,7 +29,7 @@ function arg(name, fallback) {
 const target = process.argv[2];
 if (!target || target.startsWith('--')) {
   console.error(
-    'usage: node test-ha/screenshot.mjs <file.png> [--width 1400] [--demo-cards] [--arm <mode>] [--open a,b]'
+    'usage: node test-ha/screenshot.mjs <file.png> [--width 1400] [--demo-cards] [--arm <mode>] [--bypass a,b] [--open a,b]'
   );
   process.exit(2);
 }
@@ -34,6 +37,7 @@ const base = arg('url', 'http://172.16.2.11:8123').replace(/\/$/, '');
 const width = Number(arg('width', 1400));
 const demoCards = process.argv.includes('--demo-cards');
 const arm = arg('arm', null);
+const bypassedSensors = (arg('bypass', '') || '').split(',').filter(Boolean);
 const openSensors = (arg('open', '') || '').split(',').filter(Boolean);
 const scale = 2;
 const alarm = 'alarm_control_panel.alarmo';
@@ -77,8 +81,15 @@ const token = (
   }).then((response) => response.json())
 ).access_token;
 
-const alarmService = (service, data) =>
-  rest(`/api/services/alarm_control_panel/${service}`, { method: 'POST', body: JSON.stringify(data) }, token);
+// Arming and disarming go through Alarmo's own services, the way the card calls
+// them: Alarmo's `force` option is what lets a sensor that is already open be
+// bypassed instead of refusing the arming.
+const alarmoService = (service, data) =>
+  rest(`/api/services/alarmo/${service}`, { method: 'POST', body: JSON.stringify(data) }, token);
+const alarmoMode = (mode) => {
+  const bare = mode.replace(/^armed_/, '');
+  return bare === 'custom_bypass' ? 'custom' : bare;
+};
 const switchTo = (service, entity) =>
   rest(
     `/api/services/input_boolean/${service}`,
@@ -89,10 +100,11 @@ const alarmState = async () => (await rest(`/api/states/${alarm}`, {}, token)).s
 
 // A known starting point: nothing open, the panel disarmed.
 for (const entity of helpers) await switchTo('turn_off', entity);
-if ((await alarmState()) !== 'disarmed') await alarmService('alarm_disarm', { entity_id: alarm, code: '1234' });
+if ((await alarmState()) !== 'disarmed') await alarmoService('disarm', { entity_id: alarm, code: '1234' });
 
 if (arm) {
-  await alarmService(`alarm_arm_${arm.replace(/^armed_/, '')}`, { entity_id: alarm, code: '1234' });
+  for (const entity of bypassedSensors) await switchTo('turn_on', entity);
+  await alarmoService('arm', { entity_id: alarm, mode: alarmoMode(arm), code: '1234', force: true });
   for (const entity of openSensors) await switchTo('turn_on', entity);
   // A sensor that goes off while armed leads to `triggered`, which takes a moment.
   for (let waits = 0; waits < 10; waits += 1) {
@@ -113,7 +125,7 @@ if (await page.locator('input[type="password"]').count()) {
   await page.waitForTimeout(4000);
   await page.goto(`${base}/alarmo-test`, { waitUntil: 'domcontentloaded' });
 }
-await page.waitForSelector('ha_alarmo-card-feature', { timeout: 30000 });
+await page.waitForSelector('ha_alarmo-card-feature-control', { timeout: 30000 });
 await page.waitForTimeout(3500);
 
 // The view is what holds the picture: nothing of the sidebar or the header bar.
@@ -149,7 +161,8 @@ if (demoCards) {
     // card that shows it.
     const features = [];
     const walk = (root) => {
-      for (const element of root.querySelectorAll?.('ha_alarmo-card-feature') || []) features.push(element);
+      const featureSelector = 'ha_alarmo-card-feature-control,ha_alarmo-card-feature-messages';
+      for (const element of root.querySelectorAll?.(featureSelector) || []) features.push(element);
       for (const element of root.querySelectorAll?.('*') || []) if (element.shadowRoot) walk(element.shadowRoot);
     };
     walk(document);
