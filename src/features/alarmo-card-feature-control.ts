@@ -1,31 +1,13 @@
 import { css, html, LitElement, nothing, PropertyValues, TemplateResult } from 'lit';
+import {
+  CardFeatureContext,
+  HomeAssistant,
+  isAlarmModesSupported,
+  isInlineFeature,
+  registerCardFeature,
+} from './alarmo-sensor-list';
 
 type UnsubscribeFunc = () => void;
-
-type HassEntity = {
-  entity_id: string;
-  state: string;
-  attributes: Record<string, any> & {
-    supported_features?: number;
-    open_sensors?: Record<string, string> | null;
-    bypassed_sensors?: string[];
-    delay?: number;
-    code_format?: string | null;
-    friendly_name?: string;
-  };
-};
-
-type HomeAssistant = {
-  language?: string;
-  states: Record<string, HassEntity>;
-  localize: (key: string, ...args: any[]) => string;
-  callService: (domain: string, service: string, data?: Record<string, any>) => Promise<unknown>;
-  callWS: <T>(message: Record<string, any>) => Promise<T>;
-  formatEntityName?: (stateObj: HassEntity, name?: EntityNameConfig) => string | undefined;
-  connection: {
-    subscribeMessage: <T>(callback: (event: T) => void, message: Record<string, any>) => Promise<UnsubscribeFunc>;
-  };
-};
 
 type AlarmoConfig = {
   code_arm_required: boolean;
@@ -38,7 +20,6 @@ type AlarmoEvent = {
     event: string;
     area_id: string | number;
     modes?: AlarmMode[];
-    open_sensors?: Record<string, string>;
   };
 };
 
@@ -47,19 +28,12 @@ type AlarmoEntityEntry = { area_id: string | number; entity_id: string };
 
 type AlarmMode = 'armed_home' | 'armed_away' | 'armed_night' | 'armed_vacation' | 'armed_custom_bypass' | 'disarmed';
 
-type EntityNameItem = string | { type: 'entity' | 'device' | 'area' | 'floor' } | { type: 'text'; text: string };
-
-type EntityNameConfig = string | EntityNameItem | EntityNameItem[];
-
-type AlarmoCardFeatureConfig = {
-  type: 'custom:ha_alarmo-card-feature';
+export type AlarmoCardFeatureControlConfig = {
+  type: 'custom:ha_alarmo-card-feature-control';
   modes?: AlarmMode[];
-  name?: EntityNameConfig;
 };
 
-type CardFeatureContext = {
-  entity_id?: string;
-};
+export const ALARMO_CARD_FEATURE_CONTROL_TYPE = 'custom:ha_alarmo-card-feature-control';
 
 type ControlSelectOption = {
   value: AlarmMode;
@@ -77,7 +51,6 @@ const ALARM_STATES = {
 const ALARMO_EVENTS = {
   arm: 'arm',
   disarm: 'disarm',
-  trigger: 'trigger',
   failedToArm: 'failed_to_arm',
   commandNotAllowed: 'command_not_allowed',
   noCodeProvided: 'no_code_provided',
@@ -113,10 +86,7 @@ const NATIVE_MODE_ORDER: AlarmMode[] = [
   'disarmed',
 ];
 
-const isAlarmModesSupported = (hass: HomeAssistant, context: CardFeatureContext): boolean =>
-  Boolean(context.entity_id?.startsWith('alarm_control_panel.') && hass.states[context.entity_id]);
-
-export class AlarmoCardFeature extends LitElement {
+export class AlarmoCardFeatureControl extends LitElement {
   static properties = {
     hass: { attribute: false },
     context: { attribute: false },
@@ -125,7 +95,6 @@ export class AlarmoCardFeature extends LitElement {
     _areaId: { state: true },
     _alarmoConfig: { state: true },
     _readyForArmModes: { state: true },
-    _triggeredSensors: { state: true },
     _inline: { state: true },
     _codeDialog: { state: true },
     _code: { state: true },
@@ -140,15 +109,13 @@ export class AlarmoCardFeature extends LitElement {
 
   public position?: 'bottom' | 'inline';
 
-  private _config?: AlarmoCardFeatureConfig;
+  private _config?: AlarmoCardFeatureControlConfig;
 
   private _areaId?: string | number | null;
 
   private _alarmoConfig?: AlarmoConfig;
 
   private _readyForArmModes: AlarmMode[] | null = null;
-
-  private _triggeredSensors: string[] = [];
 
   private _inline = false;
 
@@ -180,8 +147,8 @@ export class AlarmoCardFeature extends LitElement {
 
   private _pendingMode?: AlarmMode;
 
-  public static getStubConfig(): AlarmoCardFeatureConfig {
-    return { type: 'custom:ha_alarmo-card-feature' };
+  public static getStubConfig(): AlarmoCardFeatureControlConfig {
+    return { type: ALARMO_CARD_FEATURE_CONTROL_TYPE };
   }
 
   public static async getConfigElement(): Promise<HTMLElement> {
@@ -194,9 +161,9 @@ export class AlarmoCardFeature extends LitElement {
     return nativeFeature.getConfigElement();
   }
 
-  public setConfig(config: AlarmoCardFeatureConfig): void {
-    if (!config || config.type !== 'custom:ha_alarmo-card-feature') {
-      throw new Error('Invalid Alarmo card feature configuration');
+  public setConfig(config: AlarmoCardFeatureControlConfig): void {
+    if (!config || config.type !== ALARMO_CARD_FEATURE_CONTROL_TYPE) {
+      throw new Error('Invalid Alarmo control card feature configuration');
     }
     this._config = config;
   }
@@ -216,7 +183,15 @@ export class AlarmoCardFeature extends LitElement {
   }
 
   protected firstUpdated(): void {
+    // A second look once the card has laid out: `--feature-height` is all a card
+    // that gives neither a slot nor a position leaves to go by.
     requestAnimationFrame(() => this._syncPosition());
+  }
+
+  protected willUpdate(): void {
+    // Where the feature ended up decides what is rendered, so it is looked at
+    // before the render rather than after it.
+    this._syncPosition();
   }
 
   protected updated(changedProps: PropertyValues): void {
@@ -248,8 +223,7 @@ export class AlarmoCardFeature extends LitElement {
   }
 
   private _syncPosition(): void {
-    const featureHeight = Number.parseFloat(getComputedStyle(this).getPropertyValue('--feature-height'));
-    const inline = this.position === 'inline' || (Number.isFinite(featureHeight) && featureHeight < 40);
+    const inline = isInlineFeature(this, this.position);
     if (inline !== this._inline) this._inline = inline;
   }
 
@@ -363,13 +337,8 @@ export class AlarmoCardFeature extends LitElement {
       this._readyForArmModes = event.data.modes || null;
       return;
     }
-    if (event.data.event === ALARMO_EVENTS.trigger) {
-      this._triggeredSensors = Object.keys(event.data.open_sensors || {});
-      return;
-    }
     if ((event.data.event === ALARMO_EVENTS.arm || event.data.event === ALARMO_EVENTS.disarm) && this._busy) {
       this._finishCommand();
-      this._triggeredSensors = [];
       this._codeDialog = false;
       this._code = '';
       this._codeError = false;
@@ -581,79 +550,12 @@ export class AlarmoCardFeature extends LitElement {
     `;
   }
 
-  private _triggeredSensorIds(): string[] {
-    const entityId = this.context?.entity_id;
-    const stateObj = entityId ? this.hass?.states[entityId] : undefined;
-    if (stateObj?.state !== ALARM_STATES.triggered) return [];
-    const stateSensors = Object.keys(stateObj.attributes.open_sensors || {});
-    return this._triggeredSensors.length ? this._triggeredSensors : stateSensors;
-  }
-
-  private _bypassedSensorIds(): string[] {
-    const entityId = this.context?.entity_id;
-    const stateObj = entityId ? this.hass?.states[entityId] : undefined;
-    if (!stateObj?.state.startsWith('armed_')) return [];
-    return stateObj.attributes.bypassed_sensors || [];
-  }
-
-  private _showSensor(entityId: string): void {
-    this.dispatchEvent(
-      new CustomEvent('hass-more-info', {
-        bubbles: true,
-        composed: true,
-        detail: { entityId },
-      })
-    );
-  }
-
-  private _renderSensorList(sensorIds: string[], type: 'triggered' | 'bypassed') {
-    if (this._inline || !sensorIds.length || !this.hass) return nothing;
-    const triggered = type === 'triggered';
-    return html`
-      <div class=${`sensor-list ${type}`}>
-        <div class="sensor-heading">
-          <ha-icon icon=${triggered ? 'mdi:alert' : 'mdi:shield-alert-outline'}></ha-icon>
-          <span
-            >${
-              this.hass.language?.startsWith('de')
-                ? triggered
-                  ? 'Ausgelöst durch'
-                  : 'Umgangene Sensoren'
-                : triggered
-                  ? 'Triggered by'
-                  : 'Bypassed sensors'
-            }</span
-          >
-        </div>
-        ${sensorIds.map((entityId) => {
-          const stateObj = this.hass!.states[entityId];
-          return html`
-            <button class="sensor-row" @click=${() => this._showSensor(entityId)}>
-              <ha-state-icon .hass=${this.hass} .stateObj=${stateObj}></ha-state-icon>
-              <span>${this._sensorName(stateObj, entityId)}</span>
-            </button>
-          `;
-        })}
-      </div>
-    `;
-  }
-
-  private _sensorName(stateObj: HassEntity | undefined, entityId: string): string {
-    if (!stateObj) return entityId;
-    if (this._config?.name !== undefined && this.hass?.formatEntityName) {
-      return this.hass.formatEntityName(stateObj, this._config.name) || entityId;
-    }
-    return stateObj.attributes.friendly_name || entityId;
-  }
-
   protected render() {
     if (!this._config || !this.hass || !this.context || !isAlarmModesSupported(this.hass, this.context)) {
       return nothing;
     }
 
     const modes = this._displayedModes();
-    const triggeredSensors = this._triggeredSensorIds();
-    const bypassedSensors = this._bypassedSensorIds();
     const stateObj = this.hass.states[this.context.entity_id!];
     const activationPending = this._isCountdownState(stateObj.state);
     const pendingState = stateObj.state === ALARM_STATES.triggered || activationPending;
@@ -720,7 +622,6 @@ export class AlarmoCardFeature extends LitElement {
               `
         }
       </div>
-      ${this._renderSensorList(triggeredSensors, 'triggered')} ${this._renderSensorList(bypassedSensors, 'bypassed')}
       ${this._renderCodeDialog()}
     `;
   }
@@ -832,70 +733,22 @@ export class AlarmoCardFeature extends LitElement {
       --control-button-background-color: var(--red-color);
       --control-button-icon-color: var(--red-color);
     }
-    .sensor-list {
-      border-radius: var(--feature-border-radius);
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      margin-top: 4px;
-      padding: 10px;
-    }
-    .sensor-list.triggered {
-      background: var(--ha-color-fill-danger-quiet, rgba(219, 68, 55, 0.08));
-    }
-    .sensor-list.bypassed {
-      background: var(--ha-color-fill-warning-quiet, rgba(255, 152, 0, 0.1));
-    }
-    .sensor-heading {
-      align-items: center;
-      display: flex;
-      font-weight: 500;
-      gap: 8px;
-    }
-    .sensor-list.triggered .sensor-heading {
-      color: var(--error-color, var(--red-color));
-    }
-    .sensor-list.bypassed .sensor-heading {
-      color: var(--warning-color, var(--orange-color));
-    }
-    .sensor-list.bypassed .sensor-heading ha-icon,
-    .sensor-list.bypassed .sensor-row ha-state-icon {
-      color: var(--warning-color, var(--orange-color));
-      --state-icon-color: var(--warning-color, var(--orange-color));
-    }
-    .sensor-row {
-      align-items: center;
-      background: transparent;
-      border: 0;
-      color: var(--primary-text-color);
-      cursor: pointer;
-      display: grid;
-      font: inherit;
-      gap: 10px;
-      grid-template-columns: 28px 1fr;
-      padding: 6px;
-      padding-inline-start: 32px;
-      text-align: start;
-    }
   `;
 }
 
 declare global {
   interface HTMLElementTagNameMap {
-    'ha_alarmo-card-feature': AlarmoCardFeature;
+    'ha_alarmo-card-feature-control': AlarmoCardFeatureControl;
   }
 }
 
-if (!customElements.get('ha_alarmo-card-feature')) {
-  customElements.define('ha_alarmo-card-feature', AlarmoCardFeature);
+if (!customElements.get('ha_alarmo-card-feature-control')) {
+  customElements.define('ha_alarmo-card-feature-control', AlarmoCardFeatureControl);
 }
 
-const customCardFeatures = ((window as any).customCardFeatures ||= []);
-if (!customCardFeatures.some((feature: { type?: string }) => feature.type === 'ha_alarmo-card-feature')) {
-  customCardFeatures.push({
-    type: 'ha_alarmo-card-feature',
-    name: 'Alarmo controls',
-    configurable: true,
-    isSupported: isAlarmModesSupported,
-  });
-}
+registerCardFeature({
+  type: 'ha_alarmo-card-feature-control',
+  name: 'Alarmo controls',
+  configurable: true,
+  isSupported: isAlarmModesSupported,
+});
